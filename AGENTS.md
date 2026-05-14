@@ -1,0 +1,1 @@
+This project uses TDLib for Telegram mining and Binance API for execution" to give it extra "brain power.
