@@ -1,0 +1,59 @@
+name: signal_forge_pro
+description: "SignalForge Pro: Local-first automated crypto trading"
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # UI & Design
+  cupertino_icons: ^1.0.8
+  google_fonts: ^6.1.0
+  flutter_svg: ^2.0.9
+
+  # State Management
+  flutter_riverpod: ^2.4.9
+
+  # Persistence & Security
+  flutter_secure_storage: ^9.0.0
+  sqflite: ^2.3.0
+  path_provider: ^2.1.2
+  encrypt: ^5.0.3
+
+  # Networking & APIs
+  http: ^1.2.0
+  crypto: ^3.0.3
+  url_launcher: ^6.2.4
+
+  # Device & Utils
+  device_info_plus: ^10.0.1
+  shared_preferences: ^2.2.2
+
+  # Telegram (Placeholder for FFI / TDLib)
+  # tdlib: ^... (Requires platform specific setup)
+  # background services
+  flutter_background_service: ^5.0.5
+  flutter_local_notifications: ^21.0.0
+  tdlib: ^1.6.0
+  android_alarm_manager_plus: ^5.0.0
+  wakelock_plus: ^1.5.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+  flutter_launcher_icons: ^0.13.1
+
+flutter:
+  uses-material-design: true
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/app_icon.png"
+  min_sdk_android: 21

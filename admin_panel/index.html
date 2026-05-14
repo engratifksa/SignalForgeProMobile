@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Forge - Admin</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+    <!-- Background effects -->
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+
+    <!-- Auth Screen -->
+    <div id="auth-screen" class="glass-container active">
+        <div class="logo">
+            <span class="logo-icon">⬡</span>
+            <h1>THE FORGE</h1>
+        </div>
+        <p class="subtitle">AUTHORIZED PERSONNEL ONLY</p>
+        
+        <div class="input-group">
+            <input type="password" id="admin-password" placeholder="Enter Admin Passphrase">
+            <div id="auth-error" class="error-msg"></div>
+        </div>
+        
+        <button id="login-btn" class="cyber-btn">ACCESS SECURE TERMINAL</button>
+    </div>
+
+    <!-- Dashboard Screen -->
+    <div id="dashboard-screen" class="glass-container hidden">
+        <div class="header">
+            <div class="logo">
+                <span class="logo-icon">⬡</span>
+                <h2>THE FORGE</h2>
+            </div>
+            <button id="logout-btn" class="text-btn">TERMINATE SESSION</button>
+        </div>
+
+        <div class="dashboard-content">
+            <h3>LICENSE GENERATOR</h3>
+            <p class="desc">Issue new cryptographic licenses linked to client hardware fingerprints.</p>
+
+            <div class="input-group">
+                <label for="hw-fingerprint">CLIENT HARDWARE FINGERPRINT</label>
+                <input type="text" id="hw-fingerprint" placeholder="e.g. SF-9A8B7C6D5E4F3G2H1I0J" autocomplete="off">
+            </div>
+
+            <div class="input-group">
+                <label for="validity-period">VALIDITY PERIOD</label>
+                <select id="validity-period">
+                    <option value="trial">TRIAL (3 DAYS)</option>
+                    <option value="1">1 Month</option>
+                    <option value="2">2 Months</option>
+                    <option value="3">3 Months</option>
+                    <option value="6">6 Months</option>
+                    <option value="12">12 Months</option>
+                </select>
+            </div>
+
+            <button id="generate-btn" class="cyber-btn primary">FORGE LICENSE</button>
+
+            <div id="result-container" class="hidden">
+                <label>ENCRYPTED LICENSE BUNDLE</label>
+                <div class="result-box">
+                    <textarea id="license-output" readonly></textarea>
+                    <button id="copy-btn" class="icon-btn">📋 COPY</button>
+                </div>
+                <div class="expiry-info" id="expiry-display"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Cryptography library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
