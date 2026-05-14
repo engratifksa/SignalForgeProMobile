@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tdlib/td_client.dart';
@@ -8,6 +9,7 @@ import 'package:tdlib/td_api.dart' as td_api;
 import '../storage/secure_storage_service.dart';
 import 'signal_pipeline.dart';
 import 'logger_service.dart';
+import 'telegram_worker.dart';
 
 class TelegramService {
   static final TelegramService _instance = TelegramService._internal();
@@ -15,7 +17,8 @@ class TelegramService {
   TelegramService._internal();
 
   int? _clientId;
-  bool _isLoopRunning = false;
+  SendPort? _workerSendPort;
+
   final _eventController = StreamController<td_api.TdObject>.broadcast();
   Stream<td_api.TdObject> get events => _eventController.stream;
 
@@ -35,6 +38,42 @@ class TelegramService {
   void Function(String rawText)? onSignalReceived;
   void Function(String status)? onStatusUpdate;
 
+  void setWorkerSendPort(SendPort port) {
+    _workerSendPort = port;
+  }
+
+  void handleWorkerMessage(WorkerMessage message) {
+    if (message.type == 'CLIENT_CREATED') {
+      _clientId = message.payload as int;
+      _sendToWorker(const td_api.GetAuthorizationState());
+    } else if (message.type == 'RAW') {
+      final res = message.payload as String;
+      try {
+        final Map<String, dynamic> rawJson = jsonDecode(res);
+        final String? type = rawJson['@type'];
+
+        if (type == 'updateNewMessage') {
+           _handleRawMessage(rawJson);
+        } else if (type == 'updateNewChat') {
+           _handleRawChat(rawJson);
+        } else {
+           try {
+              final event = td_api.convertToObject(res);
+              if (event != null) _handleEvent(event);
+           } catch (_) {}
+        }
+      } catch (e) {
+        print('FORGE_RECOVERY: json decode error: $e');
+      }
+    } else if (message.type == 'ERROR') {
+      LoggerService().log('System: ⚠️ Worker Error: ${message.payload}');
+    }
+  }
+
+  void _sendToWorker(td_api.TdFunction command) {
+    _workerSendPort?.send(WorkerCommand('SEND', command));
+  }
+
   Future<void> initClient(int apiId, String apiHash) async {
     _apiId = apiId;
     _apiHash = apiHash;
@@ -53,59 +92,11 @@ class TelegramService {
     }
 
     LoggerService().log('System: 📡 Initializing MTProto Engine...');
-    await TdPlugin.initialize('libtdjson.so');
     
-    // Give native side a moment to release old locks if we just closed
-    await Future.delayed(const Duration(milliseconds: 500));
-
-    _clientId = tdCreate();
     _isParametersSet = false;
 
-    // Start loop BEFORE sending the first command
-    _startListenLoop();
-
-    tdSend(_clientId!, const td_api.GetAuthorizationState());
-  }
-
-  void _startListenLoop() {
-    if (_isLoopRunning) return;
-    _isLoopRunning = true;
-    LoggerService().log('System: 🛡️ High-Priority Watcher Active');
-    
-    Future.doWhile(() async {
-      // Loop continues as long as a client ID exists.
-      // Setting _clientId to null is the ONLY way to stop the loop.
-      if (_clientId == null) {
-        LoggerService().log('System: 🛑 Listener Loop Terminated (Clean).');
-        _isLoopRunning = false;
-        return false;
-      }
-
-      try {
-        final String? res = TdPlugin.instance.tdReceive(0.1);
-        
-        if (res != null && res.isNotEmpty && res != "null") {
-          final Map<String, dynamic> rawJson = jsonDecode(res);
-          final String? type = rawJson['@type'];
-
-          if (type == 'updateNewMessage') {
-             await _handleRawMessage(rawJson);
-          } else if (type == 'updateNewChat') {
-             await _handleRawChat(rawJson);
-          } else {
-             try {
-                final event = td_api.convertToObject(res);
-                if (event != null) _handleEvent(event);
-             } catch (_) {}
-          }
-        }
-      } catch (e) {
-        print('FORGE_RECOVERY: Loop error: $e');
-      }
-
-      await Future.delayed(const Duration(milliseconds: 50));
-      return true;
-    });
+    // Send init command to worker isolate instead of creating here
+    _workerSendPort?.send(WorkerCommand('INIT', null));
   }
 
   Future<void> _handleRawMessage(Map<String, dynamic> rawJson) async {
@@ -142,7 +133,7 @@ class TelegramService {
         if (title.contains(username.toLowerCase())) {
           _chatIdToUsername[id] = username;
           LoggerService().log('✅ LINKED: $title (ID: $id)');
-          tdSend(_clientId!, td_api.OpenChat(chatId: id));
+          _sendToWorker(td_api.OpenChat(chatId: id));
         }
       }
     } catch (_) {}
@@ -172,7 +163,7 @@ class TelegramService {
         _subscribeToChats();
       } else if (authState is td_api.AuthorizationStateClosed) {
         LoggerService().log('System: 🔌 Native Client Closed.');
-        _clientId = null; // This safely stops the loop
+        _clientId = null;
         _isParametersSet = false;
       }
 
@@ -187,7 +178,7 @@ class TelegramService {
     final dbDir = Directory('${appDocDir.path}/tdlib');
     if (!dbDir.existsSync()) dbDir.createSync(recursive: true);
 
-    tdSend(_clientId!, td_api.SetTdlibParameters(
+    _sendToWorker(td_api.SetTdlibParameters(
       useTestDc: false,
       databaseDirectory: dbDir.path,
       filesDirectory: '${dbDir.path}/files',
@@ -217,7 +208,7 @@ class TelegramService {
 
   void _sendPhoneNumberInternal(String phoneNumber) {
     if (_clientId == null) return;
-    tdSend(_clientId!, td_api.SetAuthenticationPhoneNumber(
+    _sendToWorker(td_api.SetAuthenticationPhoneNumber(
       phoneNumber: phoneNumber,
       settings: const td_api.PhoneNumberAuthenticationSettings(
         allowFlashCall: false,
@@ -232,7 +223,7 @@ class TelegramService {
   void sendAuthCode(String code) {
     LoggerService().log('System: 🔑 Verifying Code...');
     if (_clientId != null) {
-      tdSend(_clientId!, td_api.CheckAuthenticationCode(code: code));
+      _sendToWorker(td_api.CheckAuthenticationCode(code: code));
     }
   }
 
@@ -244,24 +235,25 @@ class TelegramService {
     
     LoggerService().log('System: Monitoring Watchlist: ${_watchedUsernames.join(', ')}');
 
-    tdSend(_clientId!, const td_api.LoadChats(chatList: td_api.ChatListMain(), limit: 100));
+    _sendToWorker(const td_api.LoadChats(chatList: td_api.ChatListMain(), limit: 100));
     for (final username in _watchedUsernames) {
-      tdSend(_clientId!, td_api.SearchPublicChat(username: username));
+      _sendToWorker(td_api.SearchPublicChat(username: username));
     }
   }
 
   void destroyClient() {
     LoggerService().log('System: 🛑 LogOut...');
     if (_clientId != null) {
-      tdSend(_clientId!, const td_api.LogOut());
+      _sendToWorker(const td_api.LogOut());
     }
+    _workerSendPort?.send(WorkerCommand('STOP', null));
   }
 
   Future<void> resetSession() async {
     LoggerService().log('System: 🧹 RESETTING SESSION...');
     
     if (_clientId != null) {
-      try { tdSend(_clientId!, const td_api.Close()); } catch (_) {}
+      try { _sendToWorker(const td_api.Close()); } catch (_) {}
       _clientId = null;
     }
     
