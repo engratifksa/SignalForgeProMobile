@@ -11,6 +11,8 @@ import 'telegram_service.dart';
 import '../licensing/license_validator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'logger_service.dart';
+import 'telegram_worker.dart';
+import 'dart:isolate';
 
 Future<void> initializeBackgroundService() async {
   final service = FlutterBackgroundService();
@@ -81,6 +83,18 @@ void onStart(ServiceInstance service) async {
     service.setAsForegroundService();
     WakelockPlus.enable();
   }
+
+  // SPAWN THE HIGH-PRIORITY WATCHER ISOLATE
+  final receivePort = ReceivePort();
+  await Isolate.spawn(startTelegramWorker, receivePort.sendPort);
+
+  receivePort.listen((message) {
+    if (message is SendPort) {
+      TelegramService().setWorkerSendPort(message);
+    } else if (message is WorkerMessage) {
+      TelegramService().handleWorkerMessage(message);
+    }
+  });
 
   service.on('stopService').listen((event) {
     service.stopSelf();

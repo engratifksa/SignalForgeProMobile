@@ -68,10 +68,8 @@ void _listenLoop(int clientId, SendPort mainSendPort, bool Function() isListenin
         }
       }
 
-      final event = td_api.convertToObject(res);
-      if (event != null) {
-        mainSendPort.send(WorkerMessage('EVENT', event));
-      }
+      // Send raw JSON so Manager can process raw messages correctly
+      mainSendPort.send(WorkerMessage('RAW', res));
     } catch (e) {
       await Future.delayed(const Duration(milliseconds: 100));
     }
